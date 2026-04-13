@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ChatGPT Silent Speedup</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="app">
+      <section class="hero">
+        <div class="hero__eyebrow">Chrome only</div>
+        <h1>Silent Speedup</h1>
+        <p>Long chats stay light by folding older turns automatically.</p>
+      </section>
+
+      <section class="panel">
+        <label class="switch" for="enabled">
+          <div>
+            <span class="switch__title">Auto speedup</span>
+            <span class="switch__copy">Runs quietly on ChatGPT conversation pages.</span>
+          </div>
+          <input id="enabled" type="checkbox" />
+          <span class="switch__track"></span>
+        </label>
+
+        <label class="field" for="keepRecentTurns">
+          <span>Recent turns to keep visible</span>
+          <div class="field__row">
+            <input id="keepRecentTurns" type="range" min="8" max="60" step="1" />
+            <output id="keepRecentTurnsValue">18</output>
+          </div>
+        </label>
+      </section>
+
+      <section class="panel panel--status">
+        <div class="status">
+          <span class="status__label">Current page</span>
+          <strong id="pageState">Checking…</strong>
+        </div>
+        <div class="metrics">
+          <div class="metric">
+            <span class="metric__label">Hidden</span>
+            <strong id="hiddenTurns">0</strong>
+          </div>
+          <div class="metric">
+            <span class="metric__label">Total</span>
+            <strong id="totalTurns">0</strong>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="applyNow" class="button button--primary" type="button">Apply now</button>
+          <button id="revealRoute" class="button button--ghost" type="button">Reveal page</button>
+        </div>
+      </section>
+    </main>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
