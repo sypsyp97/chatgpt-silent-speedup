@@ -172,6 +172,13 @@ output {
   font-size: 12px;
 }
 
+.status__note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .metrics {
   display: grid;
   grid-template-columns: 1fr 1fr;

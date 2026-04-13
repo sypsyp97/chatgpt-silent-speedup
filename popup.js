@@ -9,6 +9,7 @@ const elements = {
   keepRecentTurns: document.getElementById("keepRecentTurns"),
   keepRecentTurnsValue: document.getElementById("keepRecentTurnsValue"),
   pageState: document.getElementById("pageState"),
+  pageNote: document.getElementById("pageNote"),
   hiddenTurns: document.getElementById("hiddenTurns"),
   totalTurns: document.getElementById("totalTurns"),
   applyNow: document.getElementById("applyNow"),
@@ -98,17 +99,23 @@ function renderStatus(status) {
   }
 
   let label = "Ready";
+  let note = "";
   if (status.paused) {
-    label = "Revealed for this page";
+    label = "Page revealed";
+    note = "Auto trimming is paused on this route until you apply it again.";
   } else if (status.enabled && status.hiddenTurns > 0) {
-    label = "Actively trimming history";
+    label = "Auto active";
+    note = "Older turns will keep trimming quietly as this chat grows.";
   } else if (status.enabled) {
     label = "Watching this chat";
+    note = "Auto trimming starts after the chat grows past your live window.";
   } else if (!status.enabled) {
     label = "Auto speedup off";
+    note = "This page stays fully expanded.";
   }
 
   elements.pageState.textContent = label;
+  elements.pageNote.textContent = note;
   elements.hiddenTurns.textContent = String(status.hiddenTurns ?? 0);
   elements.totalTurns.textContent = String(status.totalTurns ?? 0);
   setActionAvailability(true);
@@ -116,6 +123,7 @@ function renderStatus(status) {
 
 function renderUnsupportedState() {
   elements.pageState.textContent = "Open or refresh a ChatGPT conversation";
+  elements.pageNote.textContent = "";
   elements.hiddenTurns.textContent = "0";
   elements.totalTurns.textContent = "0";
   setActionAvailability(false);
@@ -123,6 +131,7 @@ function renderUnsupportedState() {
 
 function renderDisconnectedState() {
   elements.pageState.textContent = "Open or refresh a ChatGPT conversation";
+  elements.pageNote.textContent = "";
   elements.hiddenTurns.textContent = "0";
   elements.totalTurns.textContent = "0";
   setActionAvailability(false);

@@ -11,6 +11,8 @@
     settings: { ...DEFAULT_SETTINGS },
     removedTurns: [],
     hiddenCompanions: [],
+    manualRevealCount: 0,
+    lastOptimizationSource: "idle",
     routeKey: getRouteKey(),
     pauseForRoute: null,
     observer: null,
@@ -54,7 +56,8 @@
 
       if (message.type === "cse-apply-now") {
         state.pauseForRoute = null;
-        applyOptimization({ force: true });
+        state.manualRevealCount = 0;
+        applyOptimization({ force: true, source: "manual" });
         sendResponse(getStatus());
         return true;
       }
@@ -124,6 +127,7 @@
 
   function applyOptimization(options = {}) {
     const force = options.force === true;
+    const source = options.source === "manual" ? "manual" : "auto";
 
     if (!state.settings.enabled) {
       revealAllWithoutPause();
@@ -136,7 +140,8 @@
       return;
     }
 
-    const keepCount = Math.max(4, Number(state.settings.keepRecentTurns) || DEFAULT_SETTINGS.keepRecentTurns);
+    const baseKeepCount = Math.max(4, Number(state.settings.keepRecentTurns) || DEFAULT_SETTINGS.keepRecentTurns);
+    const keepCount = baseKeepCount + state.manualRevealCount;
 
     ensureMinimumVisibleTurns(keepCount);
 
@@ -157,7 +162,9 @@
       );
 
     if (shouldCollapse) {
-      collapseVisibleTurns(extraVisible, keepCount);
+      if (collapseVisibleTurns(extraVisible, keepCount)) {
+        state.lastOptimizationSource = source;
+      }
       visibleTurns = getConversationTurns();
     }
 
@@ -210,7 +217,7 @@
 
   function restoreRemovedTurns(count) {
     if (count <= 0 || state.removedTurns.length === 0) {
-      return false;
+      return 0;
     }
 
     const restoreCount = Math.min(count, state.removedTurns.length);
@@ -240,7 +247,7 @@
     }
 
     adjustScrollToKeepElementStable(anchor, anchorTop);
-    return restoredEntries.length > 0;
+    return restoredEntries.length;
   }
 
   function revealAllForCurrentRoute() {
@@ -252,6 +259,8 @@
     if (state.removedTurns.length > 0) {
       restoreRemovedTurns(state.removedTurns.length);
     }
+    state.manualRevealCount = 0;
+    state.lastOptimizationSource = "idle";
     clearHiddenCompanions();
     removeCollapseBar();
   }
@@ -261,6 +270,8 @@
       entry?.marker?.remove?.();
     }
     state.removedTurns = [];
+    state.manualRevealCount = 0;
+    state.lastOptimizationSource = "idle";
     clearHiddenCompanions();
     removeCollapseBar();
   }
@@ -282,6 +293,7 @@
         "<div class='cse-collapsed-bar__meta'>",
         "<span class='cse-collapsed-bar__dot' aria-hidden='true'></span>",
         "<span class='cse-collapsed-bar__label'></span>",
+        "<span class='cse-collapsed-bar__badge' hidden>Auto trim</span>",
         "</div>",
         "<div class='cse-collapsed-bar__actions'>",
         "<button class='cse-collapsed-bar__action cse-collapsed-bar__action--subtle' type='button'></button>",
@@ -298,14 +310,19 @@
     }
 
     const label = bar.querySelector(".cse-collapsed-bar__label");
+    const badge = bar.querySelector(".cse-collapsed-bar__badge");
     const showMoreButton = bar.querySelector(".cse-collapsed-bar__action--subtle");
     const nextText = `${hiddenCount} earlier turns folded · ${totalTurns - hiddenCount} live`;
     if (label && label.textContent !== nextText) {
       label.textContent = nextText;
     }
 
+    if (badge instanceof HTMLElement) {
+      badge.hidden = state.lastOptimizationSource !== "auto";
+    }
+
     if (showMoreButton instanceof HTMLButtonElement) {
-      const revealCount = Math.min(hiddenCount, Math.max(keepCount, 10));
+      const revealCount = getChunkRevealCount(hiddenCount);
       showMoreButton.textContent = `Show ${revealCount}`;
       showMoreButton.disabled = hiddenCount === 0;
     }
@@ -318,12 +335,16 @@
   }
 
   function showMoreHiddenTurns() {
-    const revealCount = Math.min(state.removedTurns.length, Math.max(state.settings.keepRecentTurns, 10));
+    const revealCount = getChunkRevealCount(state.removedTurns.length);
     if (revealCount <= 0) {
       return;
     }
 
-    restoreRemovedTurns(revealCount);
+    const restoredCount = restoreRemovedTurns(revealCount);
+    if (restoredCount > 0) {
+      state.manualRevealCount += restoredCount;
+      state.lastOptimizationSource = "manual";
+    }
 
     if (state.removedTurns.length > 0) {
       const visibleTurns = getConversationTurns().length;
@@ -332,6 +353,22 @@
       clearHiddenCompanions();
       removeCollapseBar();
     }
+  }
+
+  function getChunkRevealCount(hiddenCount) {
+    if (hiddenCount <= 0) {
+      return 0;
+    }
+
+    if (hiddenCount >= 30) {
+      return 30;
+    }
+
+    if (hiddenCount >= 10) {
+      return 10;
+    }
+
+    return hiddenCount;
   }
 
   function syncHiddenCompanions(firstVisible, bar) {
