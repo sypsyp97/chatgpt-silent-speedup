@@ -83,10 +83,13 @@ Then load it in Chrome:
 - `Show all` fully restores the current page
 - `Reveal page` in the popup also restores the full page for the current route
 
-## Credits
+## Reference Note
 
-This project is inspired by the long-conversation optimization ideas explored in:
+This project was developed independently.
+
+During early research, we looked at public long-conversation tooling in the ChatGPT ecosystem, including:
 
 - https://github.com/bujue3709/chatgpt-Long-conversation-optimization
 
-The scope here is intentionally narrower: one focused Chrome extension for long-chat responsiveness.
+That repository helped validate the problem space.
+The implementation in this repository, including the current product scope, UI, and DOM-removal plus marker-based restore flow, was developed separately for a narrower Chrome-only use case.

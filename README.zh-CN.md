@@ -86,10 +86,13 @@ cd chatgpt-silent-speedup
 - `Show all` 会恢复当前页全部消息
 - 弹窗里的 `Reveal page` 也会把当前页面完全展开
 
-## Credit
+## 参考说明
 
-这个项目的思路参考了下面这个仓库对长对话优化的探索：
+这个项目是独立开发的。
+
+在前期调研阶段，我们看过 ChatGPT 长对话优化方向的一些公开项目，其中包括：
 
 - https://github.com/bujue3709/chatgpt-Long-conversation-optimization
 
-这个项目本身的 scope 更窄：只做一个专注于长对话流畅性的 Chrome 插件。
+那个仓库对我们的价值主要是帮助确认“这个问题值得做”。
+当前这个仓库里的实现方式、产品范围、UI，以及现在这套“DOM 移除 + marker 原位恢复”的机制，都是围绕更窄的 Chrome-only 场景单独开发的。
