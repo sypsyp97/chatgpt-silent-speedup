@@ -6,6 +6,7 @@
   };
   const AUTO_REOPTIMIZE_BUFFER = 10;
   const MUTATION_PAUSE_MS = 220;
+  const ROUTE_POLL_MS = 180;
 
   const state = {
     settings: { ...DEFAULT_SETTINGS },
@@ -22,16 +23,10 @@
   };
 
   const routePoller = window.setInterval(() => {
-    const nextRouteKey = getRouteKey();
-    if (nextRouteKey === state.routeKey) {
-      return;
+    if (syncRouteState()) {
+      scheduleApply(80);
     }
-
-    state.routeKey = nextRouteKey;
-    state.pauseForRoute = null;
-    discardCollapsedState();
-    scheduleApply(80);
-  }, 600);
+  }, ROUTE_POLL_MS);
 
   void init();
 
@@ -39,6 +34,7 @@
     state.settings = await loadSettings();
     bindRuntimeMessages();
     bindStorageChanges();
+    bindRouteSignals();
     startObservers();
     scheduleApply(120);
   }
@@ -50,11 +46,13 @@
       }
 
       if (message.type === "cse-get-status") {
+        syncRouteState();
         sendResponse(getStatus());
         return true;
       }
 
       if (message.type === "cse-apply-now") {
+        syncRouteState();
         state.pauseForRoute = null;
         state.manualRevealCount = 0;
         applyOptimization({ force: true, source: "manual" });
@@ -63,6 +61,7 @@
       }
 
       if (message.type === "cse-reveal-route") {
+        syncRouteState();
         revealAllForCurrentRoute();
         sendResponse(getStatus());
         return true;
@@ -97,6 +96,11 @@
     }
 
     state.observer = new MutationObserver(() => {
+      if (syncRouteState()) {
+        scheduleApply(80);
+        return;
+      }
+
       if (!state.settings.enabled) {
         return;
       }
@@ -118,6 +122,22 @@
     });
   }
 
+  function bindRouteSignals() {
+    window.addEventListener("popstate", handleRouteSignal);
+    window.addEventListener("hashchange", handleRouteSignal);
+    document.addEventListener("visibilitychange", handleRouteSignal);
+  }
+
+  function handleRouteSignal() {
+    if (document.visibilityState === "hidden") {
+      return;
+    }
+
+    if (syncRouteState()) {
+      scheduleApply(80);
+    }
+  }
+
   function scheduleApply(delay) {
     window.clearTimeout(state.applyTimer);
     state.applyTimer = window.setTimeout(() => {
@@ -126,6 +146,8 @@
   }
 
   function applyOptimization(options = {}) {
+    syncRouteState();
+
     const force = options.force === true;
     const source = options.source === "manual" ? "manual" : "auto";
 
@@ -272,6 +294,7 @@
     state.removedTurns = [];
     state.manualRevealCount = 0;
     state.lastOptimizationSource = "idle";
+    state.pauseForRoute = null;
     clearHiddenCompanions();
     removeCollapseBar();
   }
@@ -372,23 +395,7 @@
   }
 
   function syncHiddenCompanions(firstVisible, bar) {
-    const nextCompanions = [];
-    let sibling = firstVisible.previousElementSibling;
-
-    while (sibling) {
-      if (sibling === bar) {
-        sibling = sibling.previousElementSibling;
-        continue;
-      }
-
-      if (shouldCompactSibling(sibling)) {
-        sibling.classList.add("cse-hidden-companion");
-        sibling.setAttribute("data-cse-companion", "true");
-        nextCompanions.push(sibling);
-      }
-
-      sibling = sibling.previousElementSibling;
-    }
+    const nextCompanions = collectCompanionSiblings(firstVisible, bar);
 
     for (const node of state.hiddenCompanions) {
       if (!nextCompanions.includes(node)) {
@@ -398,6 +405,34 @@
     }
 
     state.hiddenCompanions = nextCompanions;
+  }
+
+  function collectCompanionSiblings(firstVisible, bar) {
+    const companions = [];
+    let current = firstVisible;
+
+    while (current instanceof HTMLElement && current.closest("main")) {
+      let sibling = current.previousElementSibling;
+
+      while (sibling) {
+        if (sibling !== bar && shouldCompactSibling(sibling)) {
+          sibling.classList.add("cse-hidden-companion");
+          sibling.setAttribute("data-cse-companion", "true");
+          companions.push(sibling);
+        }
+
+        sibling = sibling.previousElementSibling;
+      }
+
+      const parent = current.parentElement;
+      if (!(parent instanceof HTMLElement) || parent.matches("main")) {
+        break;
+      }
+
+      current = parent;
+    }
+
+    return dedupeNodes(companions);
   }
 
   function clearHiddenCompanions() {
@@ -565,6 +600,7 @@
   }
 
   function getStatus() {
+    syncRouteState();
     const visibleTurns = getConversationTurns().length;
     return {
       enabled: state.settings.enabled,
@@ -669,6 +705,17 @@
 
   function getRouteKey() {
     return `${window.location.origin}${window.location.pathname}`;
+  }
+
+  function syncRouteState() {
+    const nextRouteKey = getRouteKey();
+    if (nextRouteKey === state.routeKey) {
+      return false;
+    }
+
+    state.routeKey = nextRouteKey;
+    discardCollapsedState();
+    return true;
   }
 
   window.addEventListener("beforeunload", () => {
