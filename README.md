@@ -1,17 +1,54 @@
-# ChatGPT Silent Speedup
+<p align="center">
+  <img src="assets/icon-128.png" alt="ChatGPT Silent Speedup icon" width="96" height="96">
+</p>
 
-A Chrome extension focused on one job: keep long ChatGPT conversations fast as they grow.
+<h1 align="center">ChatGPT Silent Speedup</h1>
 
-## What it does
+<p align="center">
+  A Chrome extension that keeps long ChatGPT conversations smooth as they grow.
+</p>
 
-- Runs on `chatgpt.com` and `chat.openai.com`
-- Removes older conversation turns from the live DOM and keeps the latest turns visible
-- Replaces hidden history with a slim fold bar that fits the ChatGPT page style
-- Automatically re-optimizes as a conversation keeps growing
-- Keeps the page clean with no floating toolbar
-- Exposes a small polished popup for on/off, visible-turn count, apply-now, and reveal-page
+<p align="center">
+  <a href="./README.zh-CN.md">简体中文</a>
+</p>
 
-## What it intentionally does not do
+## Motivation
+
+Long-running ChatGPT conversations gradually become heavier on the frontend.
+More messages means more DOM, more layout work, and a slower page while you keep using the same chat.
+
+This project focuses on that progressive-growth scenario:
+
+- One chat starts short
+- The same chat keeps growing
+- The page should stay responsive over time
+
+## How It Works
+
+The extension keeps only a recent live window of conversation turns in the DOM.
+
+- It detects ChatGPT conversation turns on the page
+- It removes older turns from the live DOM instead of only hiding them with CSS
+- It leaves a slim fold bar with `Show N` and `Show all`
+- It stores removed turns in memory and restores them back to their original positions when needed
+- It re-optimizes automatically as the same conversation continues to grow
+
+## Where It Helps
+
+- Long active chats that keep growing while you work in them
+- Ongoing research, coding, planning, or writing sessions in one thread
+- Chats that become sluggish after dozens or hundreds of turns
+
+## Scope
+
+This extension is intentionally narrow.
+
+- Chrome only
+- ChatGPT Web only
+- Silent by default
+- Focused on long-conversation responsiveness
+
+This extension does not try to be a general ChatGPT toolbox.
 
 - No export
 - No search
@@ -20,25 +57,36 @@ A Chrome extension focused on one job: keep long ChatGPT conversations fast as t
 - No folder management
 - No floating toolbar or side panel
 
-## Load in Chrome
+It also does not primarily target the first-open latency of an already huge old conversation.
+Its main goal is keeping an actively growing conversation smooth over time.
+
+## Install
+
+```bash
+git clone https://github.com/sypsyp97/chatgpt-silent-speedup.git
+cd chatgpt-silent-speedup
+```
+
+Then load it in Chrome:
 
 1. Open `chrome://extensions/`
 2. Enable `Developer mode`
 3. Click `Load unpacked`
-4. Select this folder: `C:\Users\sun\chatgpt-silent-speedup`
+4. Select the cloned repository folder
 
-## Notes
+## Usage
 
 - Default live window: `18` recent turns
-- Once a chat grows past the live window, older turns are removed from the DOM and stored in memory for fast restore
-- Hidden history is represented by a slim fold bar with `Show N` and `Show all` actions on the page
-- `Reveal page` keeps the current conversation page fully visible until you navigate to another route or press `Apply now`
-- The extension focuses on the progressive-growth scenario: one chat growing from short to very long while staying smooth
+- When a chat grows beyond that window, older turns are removed from the live DOM
+- A slim fold bar appears above the visible history
+- `Show N` restores a chunk of older turns
+- `Show all` fully restores the current page
+- `Reveal page` in the popup also restores the full page for the current route
 
 ## Credits
 
-This project is inspired by the long-conversation optimization ideas explored in `bujue3709/chatgpt-Long-conversation-optimization`:
+This project is inspired by the long-conversation optimization ideas explored in:
 
-- Original repository: https://github.com/bujue3709/chatgpt-Long-conversation-optimization
+- https://github.com/bujue3709/chatgpt-Long-conversation-optimization
 
-This extension keeps the scope intentionally narrower: Chrome only, silent by default, and focused on long-conversation speed rather than adding a broader ChatGPT toolbox.
+The scope here is intentionally narrower: one focused Chrome extension for long-chat responsiveness.
