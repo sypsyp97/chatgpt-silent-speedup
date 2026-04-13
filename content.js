@@ -192,7 +192,14 @@
       for (const node of toRemove) {
         node.classList.remove("cse-hidden-companion");
         node.removeAttribute("data-cse-companion");
-        state.removedTurns.push(node);
+        const marker = document.createComment("cse-turn-marker");
+        if (node.parentNode) {
+          node.parentNode.insertBefore(marker, node);
+        }
+        state.removedTurns.push({
+          marker,
+          node
+        });
         node.remove();
       }
     });
@@ -208,22 +215,32 @@
 
     const restoreCount = Math.min(count, state.removedTurns.length);
     const visibleTurns = getConversationTurns();
-    const anchor = visibleTurns[0];
-    if (!(anchor instanceof HTMLElement) || !(anchor.parentElement instanceof HTMLElement)) {
-      return false;
-    }
-
+    const anchor = visibleTurns[0] instanceof HTMLElement ? visibleTurns[0] : null;
     const anchorTop = getViewportTop(anchor);
-    const restored = state.removedTurns.splice(state.removedTurns.length - restoreCount, restoreCount);
+    const restored = state.removedTurns.slice(state.removedTurns.length - restoreCount);
+    const restoredEntries = [];
 
     pauseMutations(() => {
-      for (const node of restored) {
-        anchor.parentElement.insertBefore(node, anchor);
+      for (const entry of restored) {
+        if (!(entry?.node instanceof HTMLElement) || entry?.marker?.nodeType !== Node.COMMENT_NODE) {
+          continue;
+        }
+
+        const parent = entry.marker.parentNode;
+        if (parent) {
+          parent.insertBefore(entry.node, entry.marker);
+          entry.marker.remove();
+          restoredEntries.push(entry);
+        }
       }
     });
 
+    if (restoredEntries.length > 0) {
+      state.removedTurns = state.removedTurns.filter((entry) => !restoredEntries.includes(entry));
+    }
+
     adjustScrollToKeepElementStable(anchor, anchorTop);
-    return true;
+    return restoredEntries.length > 0;
   }
 
   function revealAllForCurrentRoute() {
@@ -240,6 +257,9 @@
   }
 
   function discardCollapsedState() {
+    for (const entry of state.removedTurns) {
+      entry?.marker?.remove?.();
+    }
     state.removedTurns = [];
     clearHiddenCompanions();
     removeCollapseBar();
@@ -411,6 +431,14 @@
     while (candidate.parentElement instanceof HTMLElement && candidate.parentElement.closest("main")) {
       const parent = candidate.parentElement;
       if (parent === document.body || parent === document.documentElement || parent.matches("main")) {
+        break;
+      }
+
+      if (parent.matches("form") || parent.querySelector("form, #prompt-textarea, textarea")) {
+        break;
+      }
+
+      if (parent.closest("[data-testid='page-header']")) {
         break;
       }
 
