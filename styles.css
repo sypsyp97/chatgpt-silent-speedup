@@ -56,8 +56,24 @@
   cursor: pointer;
 }
 
+.cse-collapsed-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+
+.cse-collapsed-bar__action--subtle {
+  color: rgba(15, 23, 42, 0.58);
+  font-weight: 600;
+}
+
 .cse-collapsed-bar__action:hover {
   color: #0f8f6f;
+}
+
+.cse-collapsed-bar__action--subtle:hover {
+  color: rgba(15, 23, 42, 0.82);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -74,5 +90,13 @@
 
   .cse-collapsed-bar__action:hover {
     color: #32d492;
+  }
+
+  .cse-collapsed-bar__action--subtle {
+    color: rgba(236, 236, 241, 0.68);
+  }
+
+  .cse-collapsed-bar__action--subtle:hover {
+    color: rgba(236, 236, 241, 0.92);
   }
 }

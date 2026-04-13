@@ -4,15 +4,19 @@
     enabled: true,
     keepRecentTurns: 18
   };
+  const AUTO_REOPTIMIZE_BUFFER = 10;
+  const MUTATION_PAUSE_MS = 220;
 
   const state = {
     settings: { ...DEFAULT_SETTINGS },
-    hiddenTurns: [],
+    removedTurns: [],
     hiddenCompanions: [],
     routeKey: getRouteKey(),
     pauseForRoute: null,
     observer: null,
-    applyTimer: null
+    applyTimer: null,
+    mutationPauseUntil: 0,
+    mutationPauseTimer: null
   };
 
   const routePoller = window.setInterval(() => {
@@ -23,7 +27,7 @@
 
     state.routeKey = nextRouteKey;
     state.pauseForRoute = null;
-    clearHiddenTurns();
+    discardCollapsedState();
     scheduleApply(80);
   }, 600);
 
@@ -50,14 +54,13 @@
 
       if (message.type === "cse-apply-now") {
         state.pauseForRoute = null;
-        applyOptimization();
+        applyOptimization({ force: true });
         sendResponse(getStatus());
         return true;
       }
 
       if (message.type === "cse-reveal-route") {
-        state.pauseForRoute = state.routeKey;
-        clearHiddenTurns();
+        revealAllForCurrentRoute();
         sendResponse(getStatus());
         return true;
       }
@@ -74,7 +77,7 @@
 
       state.settings = normalizeSettings(changes[STORAGE_KEY].newValue);
       if (!state.settings.enabled) {
-        clearHiddenTurns();
+        revealAllWithoutPause();
         return;
       }
 
@@ -92,6 +95,10 @@
 
     state.observer = new MutationObserver(() => {
       if (!state.settings.enabled) {
+        return;
+      }
+
+      if (isMutationPaused()) {
         return;
       }
 
@@ -115,32 +122,258 @@
     }, delay);
   }
 
-  function applyOptimization() {
+  function applyOptimization(options = {}) {
+    const force = options.force === true;
+
     if (!state.settings.enabled) {
-      clearHiddenTurns();
+      revealAllWithoutPause();
       return;
     }
 
     if (state.pauseForRoute === state.routeKey) {
-      clearHiddenTurns();
-      return;
-    }
-
-    const turns = getConversationTurns();
-    if (!turns.length) {
-      clearHiddenTurns();
+      clearHiddenCompanions();
+      removeCollapseBar();
       return;
     }
 
     const keepCount = Math.max(4, Number(state.settings.keepRecentTurns) || DEFAULT_SETTINGS.keepRecentTurns);
-    if (turns.length <= keepCount) {
-      clearHiddenTurns();
+
+    ensureMinimumVisibleTurns(keepCount);
+
+    let visibleTurns = getConversationTurns();
+    if (!visibleTurns.length) {
+      clearHiddenCompanions();
+      removeCollapseBar();
       return;
     }
 
-    const nextHidden = turns.slice(0, turns.length - keepCount);
-    syncHiddenTurns(nextHidden);
-    syncCollapseBar(turns.length, nextHidden.length);
+    const extraVisible = visibleTurns.length - keepCount;
+    const shouldCollapse =
+      extraVisible > 0 &&
+      (
+        force ||
+        state.removedTurns.length === 0 ||
+        visibleTurns.length > keepCount + AUTO_REOPTIMIZE_BUFFER
+      );
+
+    if (shouldCollapse) {
+      collapseVisibleTurns(extraVisible, keepCount);
+      visibleTurns = getConversationTurns();
+    }
+
+    if (state.removedTurns.length > 0) {
+      syncCollapseBar(visibleTurns.length + state.removedTurns.length, state.removedTurns.length, keepCount);
+    } else {
+      clearHiddenCompanions();
+      removeCollapseBar();
+    }
+  }
+
+  function ensureMinimumVisibleTurns(keepCount) {
+    const visibleTurns = getConversationTurns();
+    const shortfall = keepCount - visibleTurns.length;
+    if (shortfall > 0 && state.removedTurns.length > 0) {
+      restoreRemovedTurns(shortfall);
+    }
+  }
+
+  function collapseVisibleTurns(count, keepCount) {
+    const turns = getConversationTurns();
+    if (!turns.length || count <= 0 || turns.length <= keepCount) {
+      return false;
+    }
+
+    const collapseCount = Math.min(count, turns.length - keepCount);
+    const toRemove = turns.slice(0, collapseCount);
+    const anchor = turns[collapseCount];
+    const anchorTop = getViewportTop(anchor);
+
+    pauseMutations(() => {
+      for (const node of toRemove) {
+        node.classList.remove("cse-hidden-companion");
+        node.removeAttribute("data-cse-companion");
+        state.removedTurns.push(node);
+        node.remove();
+      }
+    });
+
+    adjustScrollToKeepElementStable(anchor, anchorTop);
+    return true;
+  }
+
+  function restoreRemovedTurns(count) {
+    if (count <= 0 || state.removedTurns.length === 0) {
+      return false;
+    }
+
+    const restoreCount = Math.min(count, state.removedTurns.length);
+    const visibleTurns = getConversationTurns();
+    const anchor = visibleTurns[0];
+    if (!(anchor instanceof HTMLElement) || !(anchor.parentElement instanceof HTMLElement)) {
+      return false;
+    }
+
+    const anchorTop = getViewportTop(anchor);
+    const restored = state.removedTurns.splice(state.removedTurns.length - restoreCount, restoreCount);
+
+    pauseMutations(() => {
+      for (const node of restored) {
+        anchor.parentElement.insertBefore(node, anchor);
+      }
+    });
+
+    adjustScrollToKeepElementStable(anchor, anchorTop);
+    return true;
+  }
+
+  function revealAllForCurrentRoute() {
+    state.pauseForRoute = state.routeKey;
+    revealAllWithoutPause();
+  }
+
+  function revealAllWithoutPause() {
+    if (state.removedTurns.length > 0) {
+      restoreRemovedTurns(state.removedTurns.length);
+    }
+    clearHiddenCompanions();
+    removeCollapseBar();
+  }
+
+  function discardCollapsedState() {
+    state.removedTurns = [];
+    clearHiddenCompanions();
+    removeCollapseBar();
+  }
+
+  function syncCollapseBar(totalTurns, hiddenCount, keepCount) {
+    const firstVisible = getConversationTurns()[0];
+    if (!firstVisible || !(firstVisible.parentElement instanceof HTMLElement)) {
+      clearHiddenCompanions();
+      removeCollapseBar();
+      return;
+    }
+
+    let bar = document.getElementById("cse-collapsed-bar");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "cse-collapsed-bar";
+      bar.className = "cse-collapsed-bar";
+      bar.innerHTML = [
+        "<div class='cse-collapsed-bar__meta'>",
+        "<span class='cse-collapsed-bar__dot' aria-hidden='true'></span>",
+        "<span class='cse-collapsed-bar__label'></span>",
+        "</div>",
+        "<div class='cse-collapsed-bar__actions'>",
+        "<button class='cse-collapsed-bar__action cse-collapsed-bar__action--subtle' type='button'></button>",
+        "<button class='cse-collapsed-bar__action' type='button'>Show all</button>",
+        "</div>"
+      ].join("");
+
+      bar.querySelector(".cse-collapsed-bar__action--subtle")?.addEventListener("click", () => {
+        showMoreHiddenTurns();
+      });
+      bar.querySelector(".cse-collapsed-bar__action:not(.cse-collapsed-bar__action--subtle)")?.addEventListener("click", () => {
+        revealAllForCurrentRoute();
+      });
+    }
+
+    const label = bar.querySelector(".cse-collapsed-bar__label");
+    const showMoreButton = bar.querySelector(".cse-collapsed-bar__action--subtle");
+    const nextText = `${hiddenCount} earlier turns folded · ${totalTurns - hiddenCount} live`;
+    if (label && label.textContent !== nextText) {
+      label.textContent = nextText;
+    }
+
+    if (showMoreButton instanceof HTMLButtonElement) {
+      const revealCount = Math.min(hiddenCount, Math.max(keepCount, 10));
+      showMoreButton.textContent = `Show ${revealCount}`;
+      showMoreButton.disabled = hiddenCount === 0;
+    }
+
+    if (bar.parentElement !== firstVisible.parentElement || bar.nextElementSibling !== firstVisible) {
+      firstVisible.parentElement.insertBefore(bar, firstVisible);
+    }
+
+    syncHiddenCompanions(firstVisible, bar);
+  }
+
+  function showMoreHiddenTurns() {
+    const revealCount = Math.min(state.removedTurns.length, Math.max(state.settings.keepRecentTurns, 10));
+    if (revealCount <= 0) {
+      return;
+    }
+
+    restoreRemovedTurns(revealCount);
+
+    if (state.removedTurns.length > 0) {
+      const visibleTurns = getConversationTurns().length;
+      syncCollapseBar(visibleTurns + state.removedTurns.length, state.removedTurns.length, state.settings.keepRecentTurns);
+    } else {
+      clearHiddenCompanions();
+      removeCollapseBar();
+    }
+  }
+
+  function syncHiddenCompanions(firstVisible, bar) {
+    const nextCompanions = [];
+    let sibling = firstVisible.previousElementSibling;
+
+    while (sibling) {
+      if (sibling === bar) {
+        sibling = sibling.previousElementSibling;
+        continue;
+      }
+
+      if (shouldCompactSibling(sibling)) {
+        sibling.classList.add("cse-hidden-companion");
+        sibling.setAttribute("data-cse-companion", "true");
+        nextCompanions.push(sibling);
+      }
+
+      sibling = sibling.previousElementSibling;
+    }
+
+    for (const node of state.hiddenCompanions) {
+      if (!nextCompanions.includes(node)) {
+        node.classList.remove("cse-hidden-companion");
+        node.removeAttribute("data-cse-companion");
+      }
+    }
+
+    state.hiddenCompanions = nextCompanions;
+  }
+
+  function clearHiddenCompanions() {
+    for (const node of state.hiddenCompanions) {
+      node.classList.remove("cse-hidden-companion");
+      node.removeAttribute("data-cse-companion");
+    }
+
+    state.hiddenCompanions = [];
+  }
+
+  function shouldCompactSibling(node) {
+    if (!(node instanceof HTMLElement)) {
+      return false;
+    }
+
+    if (node.id === "cse-collapsed-bar") {
+      return false;
+    }
+
+    if (node.matches("form") || node.querySelector("form, #prompt-textarea, textarea")) {
+      return false;
+    }
+
+    if (node.closest("[data-testid='page-header']")) {
+      return false;
+    }
+
+    return node.closest("main") != null;
+  }
+
+  function removeCollapseBar() {
+    document.getElementById("cse-collapsed-bar")?.remove();
   }
 
   function getConversationTurns() {
@@ -258,7 +491,7 @@
   function dedupeNodes(nodes) {
     const seen = new Set();
     return nodes.filter((node) => {
-      if (seen.has(node)) {
+      if (!(node instanceof HTMLElement) || seen.has(node)) {
         return false;
       }
       seen.add(node);
@@ -266,147 +499,75 @@
     });
   }
 
-  function syncHiddenTurns(nextHidden) {
-    const nextSet = new Set(nextHidden);
-
-    for (const node of state.hiddenTurns) {
-      if (!nextSet.has(node)) {
-        node.classList.remove("cse-hidden-turn");
-        node.removeAttribute("data-cse-hidden");
-      }
-    }
-
-    for (const node of nextHidden) {
-      node.classList.add("cse-hidden-turn");
-      node.setAttribute("data-cse-hidden", "true");
-    }
-
-    state.hiddenTurns = nextHidden;
-  }
-
-  function clearHiddenTurns() {
-    for (const node of state.hiddenTurns) {
-      node.classList.remove("cse-hidden-turn");
-      node.removeAttribute("data-cse-hidden");
-    }
-    state.hiddenTurns = [];
-    clearHiddenCompanions();
-    removeCollapseBar();
-  }
-
-  function syncCollapseBar(totalTurns, hiddenCount) {
-    const firstVisible = getConversationTurns().find((node) => !node.classList.contains("cse-hidden-turn"));
-    if (!firstVisible || !(firstVisible.parentElement instanceof HTMLElement)) {
-      clearHiddenCompanions();
-      removeCollapseBar();
-      return;
-    }
-
-    let bar = document.getElementById("cse-collapsed-bar");
-    if (!bar) {
-      bar = document.createElement("div");
-      bar.id = "cse-collapsed-bar";
-      bar.className = "cse-collapsed-bar";
-      bar.innerHTML = [
-        "<div class='cse-collapsed-bar__meta'>",
-        "<span class='cse-collapsed-bar__dot' aria-hidden='true'></span>",
-        "<span class='cse-collapsed-bar__label'></span>",
-        "</div>",
-        "<button class='cse-collapsed-bar__action' type='button'>Show</button>"
-      ].join("");
-      bar.querySelector(".cse-collapsed-bar__action")?.addEventListener("click", revealCurrentRoute);
-    }
-
-    const label = bar.querySelector(".cse-collapsed-bar__label");
-    const nextText = `${hiddenCount} earlier turns folded · ${totalTurns - hiddenCount} visible`;
-    if (label && label.textContent !== nextText) {
-      label.textContent = nextText;
-    }
-
-    if (bar.parentElement !== firstVisible.parentElement || bar.nextElementSibling !== firstVisible) {
-      firstVisible.parentElement.insertBefore(bar, firstVisible);
-    }
-
-    syncHiddenCompanions(firstVisible, bar);
-  }
-
-  function revealCurrentRoute() {
-    state.pauseForRoute = state.routeKey;
-    clearHiddenTurns();
-  }
-
-  function removeCollapseBar() {
-    document.getElementById("cse-collapsed-bar")?.remove();
-  }
-
-  function syncHiddenCompanions(firstVisible, bar) {
-    const nextCompanions = [];
-    let sibling = firstVisible.previousElementSibling;
-
-    while (sibling) {
-      if (sibling === bar) {
-        sibling = sibling.previousElementSibling;
-        continue;
-      }
-
-      if (shouldCompactSibling(sibling)) {
-        sibling.classList.add("cse-hidden-companion");
-        sibling.setAttribute("data-cse-companion", "true");
-        nextCompanions.push(sibling);
-      }
-
-      sibling = sibling.previousElementSibling;
-    }
-
-    for (const node of state.hiddenCompanions) {
-      if (!nextCompanions.includes(node)) {
-        node.classList.remove("cse-hidden-companion");
-        node.removeAttribute("data-cse-companion");
-      }
-    }
-
-    state.hiddenCompanions = nextCompanions;
-  }
-
-  function clearHiddenCompanions() {
-    for (const node of state.hiddenCompanions) {
-      node.classList.remove("cse-hidden-companion");
-      node.removeAttribute("data-cse-companion");
-    }
-
-    state.hiddenCompanions = [];
-  }
-
-  function shouldCompactSibling(node) {
-    if (!(node instanceof HTMLElement)) {
-      return false;
-    }
-
-    if (node.id === "cse-collapsed-bar") {
-      return false;
-    }
-
-    if (node.matches("form") || node.querySelector("form, #prompt-textarea, textarea")) {
-      return false;
-    }
-
-    if (node.closest("[data-testid='page-header']")) {
-      return false;
-    }
-
-    return node.closest("main") != null;
-  }
-
   function getStatus() {
+    const visibleTurns = getConversationTurns().length;
     return {
       enabled: state.settings.enabled,
       keepRecentTurns: state.settings.keepRecentTurns,
       routeKey: state.routeKey,
-      hiddenTurns: state.hiddenTurns.length,
-      totalTurns: getConversationTurns().length,
+      hiddenTurns: state.removedTurns.length,
+      totalTurns: visibleTurns + state.removedTurns.length,
       paused: state.pauseForRoute === state.routeKey,
       supported: isSupportedPage()
     };
+  }
+
+  function pauseMutations(callback) {
+    const until = Date.now() + MUTATION_PAUSE_MS;
+    state.mutationPauseUntil = until;
+    window.clearTimeout(state.mutationPauseTimer);
+
+    try {
+      callback();
+    } finally {
+      state.mutationPauseTimer = window.setTimeout(() => {
+        if (state.mutationPauseUntil === until) {
+          state.mutationPauseUntil = 0;
+        }
+      }, MUTATION_PAUSE_MS);
+    }
+  }
+
+  function isMutationPaused() {
+    return Date.now() < state.mutationPauseUntil;
+  }
+
+  function getViewportTop(element) {
+    return element instanceof HTMLElement ? element.getBoundingClientRect().top : 0;
+  }
+
+  function adjustScrollToKeepElementStable(element, previousTop) {
+    if (!(element instanceof HTMLElement)) {
+      return;
+    }
+
+    window.requestAnimationFrame(() => {
+      const nextTop = element.getBoundingClientRect().top;
+      const delta = nextTop - previousTop;
+      if (Math.abs(delta) < 1) {
+        return;
+      }
+
+      const scrollContainer = getScrollContainer(element);
+      if (scrollContainer) {
+        scrollContainer.scrollTop += delta;
+      } else {
+        window.scrollBy(0, delta);
+      }
+    });
+  }
+
+  function getScrollContainer(element) {
+    let current = element.parentElement;
+    while (current && current !== document.documentElement) {
+      const style = window.getComputedStyle(current);
+      const overflowY = style.overflowY;
+      if ((overflowY === "auto" || overflowY === "scroll") && current.scrollHeight > current.clientHeight) {
+        return current;
+      }
+      current = current.parentElement;
+    }
+    return null;
   }
 
   function isSupportedPage() {
@@ -448,6 +609,7 @@
   window.addEventListener("beforeunload", () => {
     window.clearInterval(routePoller);
     window.clearTimeout(state.applyTimer);
+    window.clearTimeout(state.mutationPauseTimer);
     state.observer?.disconnect();
   });
 })();

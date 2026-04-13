@@ -1,13 +1,13 @@
 # ChatGPT Silent Speedup
 
-A Chrome extension focused on one job: keep long ChatGPT conversations fast by folding older turns automatically.
+A Chrome extension focused on one job: keep long ChatGPT conversations fast as they grow.
 
 ## What it does
 
 - Runs on `chatgpt.com` and `chat.openai.com`
-- Hides older conversation turns and keeps the latest turns visible
+- Removes older conversation turns from the live DOM and keeps the latest turns visible
 - Replaces hidden history with a slim fold bar that fits the ChatGPT page style
-- Applies automatically after route changes and new message rendering
+- Automatically re-optimizes as a conversation keeps growing
 - Keeps the page clean with no floating toolbar
 - Exposes a small polished popup for on/off, visible-turn count, apply-now, and reveal-page
 
@@ -29,10 +29,11 @@ A Chrome extension focused on one job: keep long ChatGPT conversations fast by f
 
 ## Notes
 
-- Default visible window: `18` recent turns
-- Hidden history is represented by a slim fold bar with a `Show` action on the page
+- Default live window: `18` recent turns
+- Once a chat grows past the live window, older turns are removed from the DOM and stored in memory for fast restore
+- Hidden history is represented by a slim fold bar with `Show N` and `Show all` actions on the page
 - `Reveal page` keeps the current conversation page fully visible until you navigate to another route or press `Apply now`
-- The extension hides nodes with CSS instead of deleting them, which keeps the integration stable against ChatGPT DOM updates
+- The extension focuses on the progressive-growth scenario: one chat growing from short to very long while staying smooth
 
 ## Credits
 

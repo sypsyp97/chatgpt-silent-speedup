@@ -101,7 +101,9 @@ function renderStatus(status) {
   if (status.paused) {
     label = "Revealed for this page";
   } else if (status.enabled && status.hiddenTurns > 0) {
-    label = "Speedup active";
+    label = "Actively trimming history";
+  } else if (status.enabled) {
+    label = "Watching this chat";
   } else if (!status.enabled) {
     label = "Auto speedup off";
   }
