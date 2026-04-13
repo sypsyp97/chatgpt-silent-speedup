@@ -147,6 +147,7 @@
 
   function applyOptimization(options = {}) {
     syncRouteState();
+    pruneRemovedTurns();
 
     const force = options.force === true;
     const source = options.source === "manual" ? "manual" : "auto";
@@ -199,6 +200,7 @@
   }
 
   function ensureMinimumVisibleTurns(keepCount) {
+    pruneRemovedTurns();
     const visibleTurns = getConversationTurns();
     const shortfall = keepCount - visibleTurns.length;
     if (shortfall > 0 && state.removedTurns.length > 0) {
@@ -207,6 +209,7 @@
   }
 
   function collapseVisibleTurns(count, keepCount) {
+    pruneRemovedTurns();
     const turns = getConversationTurns();
     if (!turns.length || count <= 0 || turns.length <= keepCount) {
       return false;
@@ -238,6 +241,7 @@
   }
 
   function restoreRemovedTurns(count) {
+    pruneRemovedTurns();
     if (count <= 0 || state.removedTurns.length === 0) {
       return 0;
     }
@@ -273,11 +277,13 @@
   }
 
   function revealAllForCurrentRoute() {
+    pruneRemovedTurns();
     state.pauseForRoute = state.routeKey;
     revealAllWithoutPause();
   }
 
   function revealAllWithoutPause() {
+    pruneRemovedTurns();
     if (state.removedTurns.length > 0) {
       restoreRemovedTurns(state.removedTurns.length);
     }
@@ -300,6 +306,16 @@
   }
 
   function syncCollapseBar(totalTurns, hiddenCount, keepCount) {
+    pruneRemovedTurns();
+    const effectiveHiddenCount = state.removedTurns.length;
+    const effectiveTotalTurns = getConversationTurns().length + effectiveHiddenCount;
+
+    if (effectiveHiddenCount === 0) {
+      clearHiddenCompanions();
+      removeCollapseBar();
+      return;
+    }
+
     const firstVisible = getConversationTurns()[0];
     if (!firstVisible || !(firstVisible.parentElement instanceof HTMLElement)) {
       clearHiddenCompanions();
@@ -335,7 +351,7 @@
     const label = bar.querySelector(".cse-collapsed-bar__label");
     const badge = bar.querySelector(".cse-collapsed-bar__badge");
     const showMoreButton = bar.querySelector(".cse-collapsed-bar__action--subtle");
-    const nextText = `${hiddenCount} earlier turns folded · ${totalTurns - hiddenCount} live`;
+    const nextText = `${effectiveHiddenCount} earlier turns folded · ${effectiveTotalTurns - effectiveHiddenCount} live`;
     if (label && label.textContent !== nextText) {
       label.textContent = nextText;
     }
@@ -345,9 +361,9 @@
     }
 
     if (showMoreButton instanceof HTMLButtonElement) {
-      const revealCount = getChunkRevealCount(hiddenCount);
+      const revealCount = getChunkRevealCount(effectiveHiddenCount);
       showMoreButton.textContent = `Show ${revealCount}`;
-      showMoreButton.disabled = hiddenCount === 0;
+      showMoreButton.disabled = effectiveHiddenCount === 0;
     }
 
     if (bar.parentElement !== firstVisible.parentElement || bar.nextElementSibling !== firstVisible) {
@@ -358,6 +374,7 @@
   }
 
   function showMoreHiddenTurns() {
+    pruneRemovedTurns();
     const revealCount = getChunkRevealCount(state.removedTurns.length);
     if (revealCount <= 0) {
       return;
@@ -601,6 +618,7 @@
 
   function getStatus() {
     syncRouteState();
+    pruneRemovedTurns();
     const visibleTurns = getConversationTurns().length;
     return {
       enabled: state.settings.enabled,
@@ -716,6 +734,31 @@
     state.routeKey = nextRouteKey;
     discardCollapsedState();
     return true;
+  }
+
+  function pruneRemovedTurns() {
+    if (state.removedTurns.length === 0) {
+      return;
+    }
+
+    state.removedTurns = state.removedTurns.filter((entry) => isRestorableEntry(entry));
+  }
+
+  function isRestorableEntry(entry) {
+    if (!(entry?.node instanceof HTMLElement)) {
+      return false;
+    }
+
+    const marker = entry?.marker;
+    if (marker?.nodeType !== Node.COMMENT_NODE) {
+      return false;
+    }
+
+    if (!marker.isConnected || !(marker.parentNode instanceof HTMLElement)) {
+      return false;
+    }
+
+    return marker.parentNode.closest("main") != null;
   }
 
   window.addEventListener("beforeunload", () => {
